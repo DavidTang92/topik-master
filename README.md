@@ -2,13 +2,20 @@
 
 專為台灣韓文學習者設計的 TOPIK 學習網站（繁體中文介面），依據《TOPIK-Master-系統規格書 v1.0》開發。
 
+🌐 **線上版本：https://davidtang92.github.io/topik-master/**
+
 ## 快速開始
 
 ```bash
 npm install
 npm run dev        # 開發模式 → http://localhost:3000
-npm run build      # 正式建置
+npm run build      # 正式建置（靜態輸出至 out/）
 ```
+
+## 部署（GitHub Pages）
+
+採 gh-pages 分支部署：`npm run build` 後將 `out/`（含 `.nojekyll`）推送到 `gh-pages` 分支，
+GitHub Pages 即自動更新 https://davidtang92.github.io/topik-master/ 。
 
 ## 已實作功能
 
