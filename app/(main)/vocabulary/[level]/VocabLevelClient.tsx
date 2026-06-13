@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { vocabByLevel } from "@/lib/data/vocabulary";
 import { getVocabProgressMap, saveVocabProgress, recordStudy } from "@/lib/storage";
 import { masteryOf, sm2Review } from "@/lib/srs";
@@ -211,88 +211,258 @@ function FlashCards({ words }: { words: VocabWord[] }) {
   );
 }
 
-// ─── 單字測驗（選擇題） ───
+// ─── 單字測驗（多種題型）───
+type QuizType = "ko2zh" | "zh2ko" | "listen" | "spell";
+
+const QUIZ_TYPES: { id: QuizType; label: string; icon: string; desc: string }[] = [
+  { id: "ko2zh", label: "韓 → 中 選擇", icon: "🇰🇷", desc: "看韓文，選出正確的中文意思" },
+  { id: "zh2ko", label: "中 → 韓 選擇", icon: "🀄", desc: "看中文，選出正確的韓文單字" },
+  { id: "listen", label: "聽音選字", icon: "🎧", desc: "聽發音，選出正確的韓文單字" },
+  { id: "spell", label: "拼寫題", icon: "⌨️", desc: "看中文並聽發音，親手拼出韓文" },
+];
+
 function Quiz({ words }: { words: VocabWord[] }) {
-  const [order] = useState(() => shuffle(words));
-  const [index, setIndex] = useState(0);
-  const [choices, setChoices] = useState<VocabWord[]>(() => buildChoices(order, 0, words));
-  const [picked, setPicked] = useState<string | null>(null);
-  const [score, setScore] = useState(0);
-  const done = index >= order.length;
+  const [quizType, setQuizType] = useState<QuizType | null>(null);
+  const [count, setCount] = useState(10);
+  const [round, setRound] = useState(0);
 
-  function buildChoices(ord: VocabWord[], i: number, pool: VocabWord[]): VocabWord[] {
-    if (i >= ord.length) return [];
-    const target = ord[i];
-    const distractors = shuffle(pool.filter((w) => w.id !== target.id)).slice(0, 3);
-    return shuffle([target, ...distractors]);
-  }
-
-  const pick = (w: VocabWord) => {
-    if (picked) return;
-    setPicked(w.id);
-    if (w.id === order[index].id) setScore((s) => s + 1);
-  };
-
-  const next = () => {
-    const ni = index + 1;
-    setIndex(ni);
-    setPicked(null);
-    setChoices(buildChoices(order, ni, words));
-    if (ni >= order.length) recordStudy("vocabulary", Math.max(1, Math.round(order.length / 5)));
-  };
-
-  if (done) {
+  if (!quizType) {
     return (
-      <div className="card py-12 text-center">
-        <p className="text-4xl">🏆</p>
-        <h2 className="mt-3 text-xl font-bold text-ink">測驗完成！</h2>
-        <p className="mt-1 text-slate-500">
-          答對 {score} / {order.length} 題（{Math.round((score / order.length) * 100)}%）
-        </p>
+      <div className="space-y-5">
+        <div>
+          <h2 className="font-bold text-ink">選擇測驗題型</h2>
+          <p className="text-sm text-slate-500">
+            四種題型任你挑，答題結果會同步到單字復習進度（SM-2）。
+          </p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {QUIZ_TYPES.map((t) => (
+            <button
+              key={t.id}
+              onClick={() => setQuizType(t.id)}
+              className="card text-left transition hover:border-primary"
+            >
+              <div className="text-2xl">{t.icon}</div>
+              <h3 className="mt-1 font-bold text-ink">{t.label}</h3>
+              <p className="mt-1 text-sm text-slate-500">{t.desc}</p>
+            </button>
+          ))}
+        </div>
+        <div className="card">
+          <p className="mb-2 text-sm font-medium text-slate-600">每輪題數</p>
+          <div className="flex flex-wrap gap-2">
+            {[10, 20, 50].map((n) => (
+              <button
+                key={n}
+                onClick={() => setCount(n)}
+                className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
+                  count === n ? "bg-primary text-white" : "bg-slate-100 text-slate-500 hover:bg-slate-200"
+                }`}
+              >
+                {n} 題
+              </button>
+            ))}
+            <button
+              onClick={() => setCount(words.length)}
+              className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
+                count === words.length ? "bg-primary text-white" : "bg-slate-100 text-slate-500 hover:bg-slate-200"
+              }`}
+            >
+              全部 {words.length} 題
+            </button>
+          </div>
+        </div>
       </div>
     );
   }
 
+  return (
+    <QuizRunner
+      key={`${quizType}-${count}-${round}`}
+      words={words}
+      quizType={quizType}
+      count={count}
+      onExit={() => setQuizType(null)}
+      onRetry={() => setRound((r) => r + 1)}
+    />
+  );
+}
+
+function QuizRunner({
+  words,
+  quizType,
+  count,
+  onExit,
+  onRetry,
+}: {
+  words: VocabWord[];
+  quizType: QuizType;
+  count: number;
+  onExit: () => void;
+  onRetry: () => void;
+}) {
+  const order = useMemo(
+    () => shuffle(words).slice(0, Math.min(count, words.length)),
+    [words, count]
+  );
+  const [index, setIndex] = useState(0);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [input, setInput] = useState("");
+  const [checked, setChecked] = useState<boolean | null>(null);
+  const [score, setScore] = useState(0);
+
+  const done = index >= order.length;
   const target = order[index];
+
+  const choices = useMemo(() => {
+    if (done || quizType === "spell") return [];
+    const distractors = shuffle(words.filter((w) => w.id !== target.id)).slice(0, 3);
+    return shuffle([target, ...distractors]);
+  }, [index, quizType, done, target, words]);
+
+  // 聽音選字：每題自動播放發音
+  useEffect(() => {
+    if (!done && quizType === "listen") speakKorean(target.korean);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [index]);
+
+  function normalize(s: string) {
+    return s.replace(/\s/g, "").trim();
+  }
+  function grade(correct: boolean) {
+    setScore((s) => s + (correct ? 1 : 0));
+    const prev = getVocabProgressMap()[target.id];
+    saveVocabProgress(target.id, sm2Review(prev, correct ? 4 : 2));
+  }
+  const pickChoice = (w: VocabWord) => {
+    if (picked) return;
+    setPicked(w.id);
+    grade(w.id === target.id);
+  };
+  const checkSpell = () => {
+    if (checked !== null || !input.trim()) return;
+    const ok = normalize(input) === normalize(target.korean);
+    setChecked(ok);
+    grade(ok);
+  };
+  const next = () => {
+    const ni = index + 1;
+    setIndex(ni);
+    setPicked(null);
+    setInput("");
+    setChecked(null);
+    if (ni >= order.length) recordStudy("vocabulary", Math.max(1, Math.round(order.length / 5)));
+  };
+
+  if (done) {
+    const pct = Math.round((score / order.length) * 100);
+    return (
+      <div className="card py-12 text-center">
+        <p className="text-4xl">{pct >= 80 ? "🏆" : pct >= 50 ? "👍" : "💪"}</p>
+        <h2 className="mt-3 text-xl font-bold text-ink">測驗完成！</h2>
+        <p className="mt-1 text-slate-500">
+          答對 {score} / {order.length} 題（{pct}%）
+        </p>
+        <div className="mt-6 flex justify-center gap-3">
+          <button onClick={onExit} className="btn-outline">換個題型</button>
+          <button onClick={onRetry} className="btn-primary">再測一次</button>
+        </div>
+      </div>
+    );
+  }
+
+  const answered = quizType === "spell" ? checked !== null : picked !== null;
+
   return (
     <div className="mx-auto max-w-md space-y-4">
-      <p className="text-center text-sm text-slate-400">
-        {index + 1} / {order.length} · 選出正確的中文意思
-      </p>
+      <div className="flex items-center justify-between text-sm text-slate-400">
+        <span>{index + 1} / {order.length}</span>
+        <button onClick={onExit} className="hover:text-primary">← 換題型</button>
+      </div>
+
+      {/* 題目提示區 */}
       <div className="card py-8 text-center">
-        <p className="font-kr text-3xl font-bold text-ink">{target.korean}</p>
-        <button
-          onClick={() => speakKorean(target.korean)}
-          className="mt-2 text-sm text-primary hover:underline"
-        >
-          🔊 聽發音
-        </button>
-      </div>
-      <div className="space-y-2">
-        {choices.map((c) => {
-          let style = "border-slate-200 hover:border-primary";
-          if (picked) {
-            if (c.id === target.id) style = "border-accent bg-accent-light";
-            else if (c.id === picked) style = "border-error bg-error-light";
-            else style = "border-slate-200 opacity-60";
-          }
-          return (
-            <button
-              key={c.id}
-              onClick={() => pick(c)}
-              disabled={Boolean(picked)}
-              className={`w-full rounded-xl border-2 px-4 py-3 text-left font-medium transition ${style}`}
-            >
-              {c.chinese}
+        {quizType === "ko2zh" && (
+          <>
+            <p className="font-kr text-3xl font-bold text-ink">{target.korean}</p>
+            <button onClick={() => speakKorean(target.korean)} className="mt-2 text-sm text-primary hover:underline">
+              🔊 聽發音
             </button>
-          );
-        })}
+          </>
+        )}
+        {quizType === "zh2ko" && <p className="text-3xl font-bold text-ink">{target.chinese}</p>}
+        {quizType === "listen" && (
+          <button onClick={() => speakKorean(target.korean)} className="btn-primary !px-6 !py-3 text-base">
+            🔊 再聽一次
+          </button>
+        )}
+        {quizType === "spell" && (
+          <>
+            <p className="text-2xl font-bold text-ink">{target.chinese}</p>
+            <p className="mt-1 text-sm text-slate-400">{target.partOfSpeech}</p>
+            <button onClick={() => speakKorean(target.korean)} className="mt-2 text-sm text-primary hover:underline">
+              🔊 聽發音提示
+            </button>
+          </>
+        )}
       </div>
-      {picked && (
+
+      {/* 作答區 */}
+      {quizType === "spell" ? (
+        <div className="space-y-3">
+          <input
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && checkSpell()}
+            disabled={checked !== null}
+            placeholder="請輸入韓文…"
+            className="w-full rounded-xl border-2 border-slate-200 px-4 py-3 text-center font-kr text-xl outline-none transition focus:border-primary disabled:bg-slate-50"
+          />
+          {checked !== null && (
+            <div className={`rounded-xl p-4 text-center ${checked ? "bg-accent-light" : "bg-error-light"}`}>
+              <p className={`font-semibold ${checked ? "text-accent" : "text-error"}`}>
+                {checked ? "✅ 拼寫正確！" : "❌ 正確答案："}
+              </p>
+              <p className="mt-1 font-kr text-2xl font-bold text-ink">{target.korean}</p>
+              <p className="text-sm text-slate-500">{target.chinese}</p>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {choices.map((c) => {
+            let style = "border-slate-200 hover:border-primary";
+            if (picked) {
+              if (c.id === target.id) style = "border-accent bg-accent-light";
+              else if (c.id === picked) style = "border-error bg-error-light";
+              else style = "border-slate-200 opacity-60";
+            }
+            return (
+              <button
+                key={c.id}
+                onClick={() => pickChoice(c)}
+                disabled={Boolean(picked)}
+                className={`w-full rounded-xl border-2 px-4 py-3 text-left font-medium transition ${style}`}
+              >
+                <span className={quizType === "ko2zh" ? "" : "font-kr text-[17px]"}>
+                  {quizType === "ko2zh" ? c.chinese : c.korean}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* 下一步 */}
+      {quizType === "spell" && checked === null ? (
+        <button onClick={checkSpell} disabled={!input.trim()} className="btn-primary w-full">
+          對答案 ✓
+        </button>
+      ) : answered ? (
         <button onClick={next} className="btn-primary w-full">
           {index + 1 < order.length ? "下一題 →" : "看結果 ✓"}
         </button>
-      )}
+      ) : null}
     </div>
   );
 }
