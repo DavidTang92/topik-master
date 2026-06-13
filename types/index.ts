@@ -26,6 +26,8 @@ export interface Exam {
   session: number;
   description: string;
   minutes: number; // 體驗版考試時間（分鐘）
+  poolSize: number; // 題庫總題數
+  sampleSize: number; // 每次模擬考隨機抽出的題數
 }
 
 export type PartOfSpeech =

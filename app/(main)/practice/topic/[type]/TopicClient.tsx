@@ -22,19 +22,27 @@ export default function TopicClient() {
   const meta = TYPE_MAP[typeParam];
 
   const [difficulty, setDifficulty] = useState<DifficultyFilter>("all");
+  const [round, setRound] = useState(0);
   const [current, setCurrent] = useState(0);
   const [selected, setSelected] = useState<number | null>(null);
   const [revealed, setRevealed] = useState(false);
   const [score, setScore] = useState({ ok: 0, total: 0 });
 
+  // 每輪隨機抽最多 10 題，且每次（換難度或再練一輪）都重新打亂
   const questions = useMemo(() => {
     if (!meta) return [];
     let qs = questionsByType(meta.type);
     if (difficulty === "easy") qs = qs.filter((q) => q.difficulty <= 2);
     if (difficulty === "mid") qs = qs.filter((q) => q.difficulty === 3);
     if (difficulty === "hard") qs = qs.filter((q) => q.difficulty >= 4);
-    return qs;
-  }, [meta, difficulty]);
+    const shuffled = [...qs];
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+    return shuffled.slice(0, 10);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [meta, difficulty, round]);
 
   if (!meta) {
     return (
@@ -68,6 +76,7 @@ export default function TopicClient() {
 
   const resetWith = (d: DifficultyFilter) => {
     setDifficulty(d);
+    setRound((r) => r + 1);
     setCurrent(0);
     setSelected(null);
     setRevealed(false);

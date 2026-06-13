@@ -29,10 +29,9 @@ export default function PracticePage() {
         <h2 className="mb-3 text-lg font-bold text-ink">🕐 模擬考試模式</h2>
         <div className="grid gap-4 md:grid-cols-2">
           {EXAMS.map((exam) => {
-            const count = QUESTIONS.filter((q) => q.examId === exam.id).length;
             return (
               <div key={exam.id} className="card flex flex-col">
-                <div className="mb-2 flex items-center gap-2">
+                <div className="mb-2 flex flex-wrap items-center gap-2">
                   <span
                     className={`chip ${
                       exam.level === "TOPIK_I"
@@ -42,7 +41,8 @@ export default function PracticePage() {
                   >
                     {exam.level === "TOPIK_I" ? "TOPIK I 初級" : "TOPIK II 中高級"}
                   </span>
-                  <span className="chip bg-slate-100 text-slate-500">{count} 題</span>
+                  <span className="chip bg-slate-100 text-slate-500">題庫 {exam.poolSize} 題</span>
+                  <span className="chip bg-accent-light text-accent">每次抽 {exam.sampleSize} 題</span>
                   <span className="chip bg-warning-light text-warning">⏱ {exam.minutes} 分鐘</span>
                 </div>
                 <h3 className="font-bold text-ink">{exam.title}</h3>

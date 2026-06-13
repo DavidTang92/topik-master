@@ -2,11 +2,11 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import QuestionCard from "@/components/QuestionCard";
-import { examById, questionsByExam } from "@/lib/data/exams";
+import { examById, sampleExamQuestions } from "@/lib/data/exams";
 import { recordAnswer, recordStudy } from "@/lib/storage";
-import { QuestionType } from "@/types";
+import { Question, QuestionType } from "@/types";
 
 const TYPE_LABEL: Record<QuestionType, string> = {
   LISTENING: "聽力",
@@ -32,7 +32,10 @@ export default function ExamClient() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const exam = examById(id);
-  const questions = useMemo(() => questionsByExam(id), [id]);
+  // 進入時隨機抽一份考卷；每次重新進入（或按「再考一次」）都會重抽，所以每次都不一樣
+  const [questions, setQuestions] = useState<Question[]>(() =>
+    exam ? sampleExamQuestions(exam.level, exam.sampleSize) : []
+  );
 
   const [started, setStarted] = useState(false);
   const [current, setCurrent] = useState(0);
@@ -52,6 +55,19 @@ export default function ExamClient() {
     setFinished(true);
     window.scrollTo({ top: 0 });
   }, [answers, questions, exam, secondsLeft]);
+
+  // 再考一次：重抽一份新考卷並重置作答狀態
+  const retake = () => {
+    if (!exam) return;
+    setQuestions(sampleExamQuestions(exam.level, exam.sampleSize));
+    setAnswers({});
+    setCurrent(0);
+    setSecondsLeft(0);
+    setFinished(false);
+    setStarted(false);
+    submittedRef.current = false;
+    window.scrollTo({ top: 0 });
+  };
 
   // 計時器
   useEffect(() => {
@@ -89,7 +105,7 @@ export default function ExamClient() {
           <p>{exam.description}</p>
           <ul className="list-inside list-disc space-y-1">
             <li>考試時間 <b>{exam.minutes} 分鐘</b>，時間到自動交卷。</li>
-            <li>共 <b>{questions.length} 題</b>，可自由跳題作答。</li>
+            <li>本卷 <b>{questions.length} 題</b>，從 <b>{exam.poolSize} 題</b>題庫中隨機抽出，<b>每次進來都不一樣</b>。</li>
             <li>聽力題請點「播放音檔」聆聽（可重複播放）。</li>
             <li>交卷後顯示成績單、逐題解析與等級判定。</li>
           </ul>
@@ -172,9 +188,12 @@ export default function ExamClient() {
           ))}
         </div>
 
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-3">
+          <button onClick={retake} className="btn-primary flex-1 !bg-accent hover:!bg-emerald-600">
+            🔄 再考一次（換新題）
+          </button>
+          <Link href="/practice/review" className="btn-outline flex-1">前往錯題本</Link>
           <Link href="/practice" className="btn-outline flex-1">回練習入口</Link>
-          <Link href="/practice/review" className="btn-primary flex-1">前往錯題本 →</Link>
         </div>
       </div>
     );
